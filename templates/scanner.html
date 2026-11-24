@@ -1,0 +1,202 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1">
+  <title>Warehouse Barcode Scanner</title>
+
+  <script src="https://unpkg.com/html5-qrcode"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f3f6fb;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+    }
+
+    .card {
+      background: white;
+      border-radius: 14px;
+      padding: 20px;
+      max-width: 450px;
+      margin: 20px auto;
+    }
+
+    #reader {
+      width: 100%;
+      margin: 20px auto;
+    }
+
+    #result {
+      font-weight: bold;
+      padding: 15px;
+    }
+
+
+    button {
+      width: 100%;
+      padding: 15px;
+      background: #2563eb;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      background: #94a3b8;
+      cursor: not-allowed;
+    }
+
+  </style>
+</head>
+
+<body>
+  <div class="card">
+    <h2>Warehouse Barcode Scanner</h2>
+    <p>Scan the barcode on an order.</p>
+
+    <div id="reader"></div>
+    <p id="result">Waiting for barcode...</p>
+
+    <button id="finish-btn" onclick="finishPacking()" disabled>
+      Finish Packing
+    </button>
+  </div>
+
+  <script>
+    let processing = false;
+    let scanner;
+
+    async function onScanSuccess(decodedText) {
+      if (processing) return;
+      processing = true;
+
+      const orderId = decodedText.trim().toUpperCase();
+      const result = document.getElementById("result");
+
+      result.textContent = "Processing " + orderId + "...";
+
+      try {
+        const response = await fetch("/api/scan", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ order_id: orderId })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            if (response.status === 409) {
+                throw new Error(
+                    "Please finish " +
+                    data.active_order_id +
+                    " before scanning another order."
+                );
+            }
+
+            throw new Error(
+                data.error || "Failed to scan order"
+            );
+        }
+
+        result.textContent =
+          "Packing session active: " + orderId;
+
+        document.getElementById("finish-btn").disabled = false;
+
+        await scanner.stop();
+
+      } catch (error) {
+        result.textContent = error.message;
+        processing = false;
+      }
+    }
+
+
+
+    async function finishPacking() {
+        const button = document.getElementById("finish-btn");
+        const result = document.getElementById("result");
+
+        if (!confirm("Finish this packing session?")) {
+            return;
+        }
+
+        button.disabled = true;
+        result.textContent = "Finishing packing...";
+
+        try {
+            const response = await fetch("/api/finish-packing", {
+                method: "POST"
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || "Failed to finish packing");
+            }
+
+            result.textContent =
+                "Packing finished! Result: " +
+                data.verification_result;
+
+            // Izinkan operator scan order berikutnya
+            processing = false;
+
+            await scanner.start(
+                { facingMode: "environment" },
+                { fps: 10, qrbox: { width: 250, height: 120 } },
+                onScanSuccess,
+                error => {}
+            );
+
+        } catch (error) {
+            result.textContent = error.message;
+            button.disabled = false;
+        }
+    }
+
+
+
+    async function checkPackingSession() {
+        try {
+            const response = await fetch("/api/active-order");
+            const data = await response.json();
+
+            if (data.order_id) {
+                document.getElementById("result").textContent =
+                    "Packing session active: " + data.order_id;
+
+                document.getElementById("finish-btn").disabled = false;
+            }
+        } catch (error) {
+            console.error("Failed to check packing session:", error);
+        }
+    }
+
+checkPackingSession();
+
+
+    scanner = new Html5Qrcode("reader");
+
+    scanner.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 250, height: 120 } },
+      onScanSuccess,
+      error => {}
+    ).catch(error => {
+      document.getElementById("result").textContent =
+        "Camera error: " + error;
+    });
+  </script>
+</body>
+</html>

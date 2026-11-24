@@ -1,0 +1,359 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1">
+  <title>Warehouse Verification Dashboard</title>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #f3f6fb;
+      color: #172b4d;
+    }
+
+    header {
+      background: #142c50;
+      color: white;
+      padding: 22px 40px;
+    }
+
+    header h2 { margin: 0; }
+
+    header p {
+      margin: 6px 0 0;
+      color: #bdcbe0;
+    }
+
+    main {
+      max-width: 1150px;
+      margin: 35px auto;
+      padding: 0 20px;
+    }
+
+    .card {
+      background: white;
+      border-radius: 14px;
+      padding: 26px;
+      margin-bottom: 22px;
+      box-shadow: 0 4px 18px #152a4510;
+    }
+
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 15px;
+    }
+
+    .badge {
+      padding: 9px 15px;
+      border-radius: 30px;
+      background: #fff0c2;
+      color: #8b6500;
+      font-weight: bold;
+    }
+
+    input {
+      padding: 13px;
+      border: 1px solid #ccd5e0;
+      border-radius: 8px;
+      width: 220px;
+      max-width: 100%;
+      font-size: 15px;
+    }
+
+    button {
+      background: #2563eb;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 13px 20px;
+      cursor: pointer;
+      font-weight: bold;
+    }
+
+    button:hover { background: #1d4ed8; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 20px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 15px;
+      border-bottom: 1px solid #e5eaf0;
+    }
+
+    th { background: #f5f8fc; }
+
+    .camera {
+      min-height: 250px;
+      background: #172b4d;
+      border-radius: 12px;
+      color: #cbd5e1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+    }
+
+    .status {
+      padding: 16px;
+      background: #eef2f7;
+      border-radius: 8px;
+      font-weight: bold;
+      text-align: center;
+    }
+
+    @media (max-width: 600px) {
+      header { padding: 20px; }
+      .top { flex-direction: column; align-items: start; }
+      table { font-size: 13px; }
+      th, td { padding: 10px; }
+    }
+  </style>
+</head>
+
+<body>
+
+<header>
+  <h2>Warehouse Verification System</h2>
+  <p>AI-Powered Real-Time Order Verification</p>
+</header>
+
+<main>
+
+  <section class="card">
+    <div class="top">
+      <div>
+        <h2>Order Information</h2>
+        <p id="order-id">No order selected</p>
+      </div>
+      <span class="badge" id="order-status">
+        WAITING
+      </span>
+    </div>
+
+    <p>Enter an Order ID to test the dashboard:</p>
+
+    <input
+      type="text"
+      id="order-input"
+      placeholder="Example: ORD001"
+      value="ORD001"
+    >
+
+    <button onclick="loadOrder()">Load Order</button>
+
+    <p id="message"></p>
+  </section>
+
+  <section class="card">
+    <h2>Order Details</h2>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Product</th>
+          <th>Expected</th>
+          <th>Detected</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="order-table">
+        <tr>
+          <td colspan="4">
+            No order loaded.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Live AI Detection</h2>
+
+    <div class="camera">
+      Camera feed will appear here
+      after YOLO integration.
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Verification Result</h2>
+    <div class="status" id="verification">
+      WAITING FOR ORDER
+    </div>
+  </section>
+
+</main>
+
+
+<script>
+let lastActiveOrder = null;
+
+// Menampilkan data order dan hasil verifikasi
+async function loadOrder() {
+    const orderId = document
+        .getElementById("order-input")
+        .value.trim().toUpperCase();
+
+    if (!orderId) return;
+
+    try {
+        const response = await fetch(
+            `/api/packing/${encodeURIComponent(orderId)}`
+        );
+
+        if (!response.ok) {
+            throw new Error("Order tidak ditemukan");
+        }
+
+        const data = await response.json();
+
+        document.getElementById("order-id").textContent =
+            data.order_id;
+
+        const tbody = document.getElementById("order-table");
+        tbody.innerHTML = "";
+
+        // 1. Tampilkan produk yang dipesan
+        data.products.forEach(product => {
+            const row = document.createElement("tr");
+
+            const values = [
+                product.ProductName,
+                product.expected,
+                product.detected,
+                product.status
+            ];
+
+            values.forEach(value => {
+                const cell = document.createElement("td");
+                cell.textContent = value;
+                row.appendChild(cell);
+            });
+
+            if (product.status === "KURANG") {
+                row.style.backgroundColor = "#fff8e1";
+            } else if (product.status === "BERLEBIH") {
+                row.style.backgroundColor = "#ffe5e5";
+            } else {
+                row.style.backgroundColor = "#e8f5e9";
+            }
+
+            tbody.appendChild(row);
+        });
+
+        // 2. Tampilkan produk salah (WRONG ITEM)
+        data.wrong_items.forEach(product => {
+            const row = document.createElement("tr");
+
+            const values = [
+                product.ProductName,
+                0,
+                product.detected,
+                "WRONG ITEM"
+            ];
+
+            values.forEach(value => {
+                const cell = document.createElement("td");
+                cell.textContent = value;
+                row.appendChild(cell);
+            });
+
+            row.style.backgroundColor = "#ffcdd2";
+            row.style.color = "#b71c1c";
+            row.style.fontWeight = "bold";
+
+            tbody.appendChild(row);
+        });
+
+        // 3. Tampilkan hasil verifikasi
+        const verification = document.getElementById("verification");
+        const orderStatus = document.getElementById("order-status");
+
+        if (data.has_wrong_items) {
+            verification.textContent =
+                "WARNING: WRONG ITEM DETECTED";
+
+            verification.style.backgroundColor = "#ffcdd2";
+            verification.style.color = "#b71c1c";
+
+            orderStatus.textContent = "WRONG ITEM";
+            orderStatus.style.backgroundColor = "#ffcdd2";
+            orderStatus.style.color = "#b71c1c";
+
+        } else if (data.is_pass) {
+            verification.textContent =
+                "PASS - ALL ITEMS MATCHED";
+
+            verification.style.backgroundColor = "#c8e6c9";
+            verification.style.color = "#1b5e20";
+
+            orderStatus.textContent = "PASS";
+            orderStatus.style.backgroundColor = "#c8e6c9";
+            orderStatus.style.color = "#1b5e20";
+
+        } else {
+            verification.textContent =
+                "PACKING IN PROGRESS - ITEMS NOT MATCHED";
+
+            verification.style.backgroundColor = "#fff0c2";
+            verification.style.color = "#8b6500";
+
+            orderStatus.textContent = "IN PROGRESS";
+            orderStatus.style.backgroundColor = "#fff0c2";
+            orderStatus.style.color = "#8b6500";
+        }
+
+        document.getElementById("message").textContent = "";
+
+    } catch (error) {
+        console.error(error);
+
+        document.getElementById("message").textContent =
+            "Gagal memuat order: " + error.message;
+    }
+}
+
+// Cek apakah ada barcode order baru yang discan
+async function checkActiveOrder() {
+    try {
+        const response = await fetch("/api/active-order");
+        const data = await response.json();
+
+        if (data.order_id && data.order_id !== lastActiveOrder) {
+            lastActiveOrder = data.order_id;
+
+            document.getElementById("order-input").value =
+                data.order_id;
+
+            await loadOrder();
+        }
+
+    } catch (error) {
+        console.error("Failed to check active order:", error);
+    }
+}
+
+// Refresh data otomatis setiap 1 detik
+setInterval(checkActiveOrder, 1000);
+setInterval(loadOrder, 1000);
+
+checkActiveOrder();
+loadOrder();
+</script>
+
+
+</body>
+</html>
