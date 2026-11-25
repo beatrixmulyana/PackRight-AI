@@ -3,15 +3,18 @@ from collections import Counter
 
 class CountingValidator:
     def __init__(self):
-        # Contoh koordinat kardus pada frame 640x480
-        # Nanti disesuaikan dengan posisi kardus asli
-        self.box_left = 150
-        self.box_top = 100
-        self.box_right = 490
-        self.box_bottom = 380
+        # Koordinat kardus pada frame 640x480
+        self.box_left = 200
+        self.box_top = 150
+        self.box_right = 440
+        self.box_bottom = 330
+        self.zone_width = 25
 
-        # Lebar zona di sekitar bibir kardus
-        self.zone_width = 20
+        self.in_confirm_frames = 3
+        self.out_confirm_frames = 2
+        self.out_start_inside_frames = 2
+        self.outside_confirm_frames = 2
+        self.short_gap = 6
 
 
         # Riwayat tracking setiap barang
@@ -88,13 +91,15 @@ class CountingValidator:
             ):
                 self.uncertain_events.append({
                     "track_id": track_id,
-                    "class_name": None,
+                    "class_name": history["class_name"],
                     "event": "IN",
                     "frame": self.current_frame,
                     "status": "PENDING",
                     "resolved": False
                 })
-
+                history["direction"] = None
+                history["inside_reviewed"] = True
+                history["identity_uncertain"] = True
 
 
     def check_missing_out(self):
@@ -126,6 +131,7 @@ class CountingValidator:
                 history["direction"] = None
                 history["confirm_out_frames"] = 0
                 history["identity_uncertain"] = True
+                print(f"OUT_MISSING | ID: {track_id} | Gap: {missing_frames}")
 
 
     def get_missing_frames(self, track_id):
@@ -254,6 +260,7 @@ class CountingValidator:
             event["status"] = "REJECTED"
 
             if history is not None:
+                history["inside_reviewed"] = True
                 history["direction"] = None
                 history["inside_frames"] = 0
                 history["outside_frames"] = 0
@@ -400,7 +407,7 @@ class CountingValidator:
 
         majority_class, majority_count = votes.most_common(1)[0]
 
-        if majority_count > len(history["class_votes"]) / 2:
+        if len(history["class_votes"]) >= 3 and majority_count > len(history["class_votes"]) / 2:
             history["class_name"] = majority_class
             history["class_stable"] = True
         else:
@@ -409,6 +416,145 @@ class CountingValidator:
 
     
     
+
+    def update_frame(self, detections):
+        self.advance_frame()
+
+        detections = list(detections)
+        visible = {d[0] for d in detections}
+        candidates = {}
+
+        for tid, x, y, cls in detections:
+
+            if tid in self.tracking_history:
+                continue
+
+            if cls not in self.valid_classes:
+                continue
+
+            matches = []
+
+            for old, h in self.tracking_history.items():
+
+                if old in visible:
+                    continue
+
+                if h["identity_uncertain"]:
+                    continue
+
+                if h["class_name"] != cls:
+                    continue
+
+                if not h["class_stable"]:
+                    continue
+
+                if self.has_pending_in(old):
+                    continue
+
+                if self.has_pending_out(old):
+                    continue
+
+                gap = self.get_missing_frames(old)
+
+                if not 1 <= gap <= 10:
+                    continue
+
+                if not (
+                    h["counted"]
+                    or h["outside_confirmed"]
+                    or h["direction"] == "IN"
+                    or (h["direction"] == "OUT" and gap <= self.short_gap)
+                ):
+                    continue
+
+                distance = self.calculate_distance(
+                    h["last_x"],
+                    h["last_y"],
+                    x,
+                    y
+                )
+
+                if distance > 80:
+                    print(
+                        f"RECOVERY_REJECT | {old} -> {tid}"
+                        f" | Distance: {distance:.1f}"
+                    )
+                    continue
+
+                nearby_product = any(
+                    t != tid
+                    and c == cls
+                    and self.calculate_distance(
+                        x, y, u, v
+                    ) <= 60
+                    for t, u, v, c in detections
+                )
+
+                if nearby_product:
+                    print(
+                        f"RECOVERY_REJECT | {old} -> {tid}"
+                        f" | Nearby product"
+                    )
+                    continue
+
+                matches.append(old)
+
+                print(
+                    f"RECOVERY_CANDIDATE | {old} -> {tid}"
+                    f" | Gap: {gap}"
+                    f" | Distance: {distance:.1f}"
+                )
+
+            candidates[tid] = matches
+
+        for tid, matches in candidates.items():
+
+            if len(matches) != 1:
+                if len(matches) > 1:
+                    print(
+                        f"RECOVERY_REJECT | ID: {tid}"
+                        f" | Multiple candidates"
+                    )
+                continue
+
+            old = matches[0]
+
+            if sum(
+                old in m for m in candidates.values()
+            ) != 1:
+                continue
+
+            history = self.tracking_history.pop(old)
+
+            self.tracking_history[tid] = history
+
+            print(
+                f"ID_RECOVERY | {old} -> {tid}"
+                f" | Product: {history['class_name']}"
+                f" | Counted: {history['counted']}"
+            )
+
+        return [
+            (tid, self.update_tracking(tid, x, y, cls))
+            for tid, x, y, cls in detections
+        ]
+
+
+    def can_start_out(self, track_id, history, frame_gap, observed_class=None):
+        checks = {
+            "Class unstable": history["class_stable"],
+            "Class mismatch": observed_class is None or observed_class == history["class_name"],
+            "Insufficient inside frames": history["inside_frames"] >= self.out_start_inside_frames,
+            "Identity uncertain": not history["identity_uncertain"],
+            "Frame gap too long": frame_gap <= self.short_gap,
+            "Pending IN": not self.has_pending_in(track_id),
+            "Pending OUT": not self.has_pending_out(track_id),
+            "No recorded stock": self.get_product_count(history["class_name"]) > 0,
+        }
+        reasons = [reason for reason, ok in checks.items() if not ok]
+        if reasons:
+            print(f"OUT_REJECT | ID: {track_id} | " + ", ".join(reasons))
+        return not reasons
 
     def update_tracking(self, track_id, center_x, center_y, class_name=None):
 
@@ -426,7 +572,7 @@ class CountingValidator:
             self.tracking_history[track_id] = {
                 "last_position": position,
                 "outside_frames": 1 if position == "OUTSIDE" else 0,
-                "inside_frames": 0,
+                "inside_frames": 1 if position == "INSIDE" else 0,
                 "confirm_out_frames": 0,
                 "outside_confirmed": False,
                 "direction": None,
@@ -450,7 +596,14 @@ class CountingValidator:
             history["last_seen_frame"]
         )
 
-        if frame_gap > 1:
+        if frame_gap > self.short_gap:
+            if frame_gap > self.max_missing_frames:
+                history["identity_uncertain"] = True
+                if history["direction"] == "IN":
+                    if not self.has_pending_in(track_id):
+                        self.uncertain_events.append({"track_id": track_id, "class_name": history["class_name"], "event": "IN", "frame": self.current_frame, "status": "PENDING", "resolved": False})
+                    history["inside_reviewed"] = True
+                    history["direction"] = None
             history["inside_frames"] = 0
             history["confirm_out_frames"] = 0
             history["outside_frames"] = 0
@@ -463,68 +616,38 @@ class CountingValidator:
         history["last_seen_frame"] = self.current_frame
         previous = history["last_position"]
 
-        # SKIPPED ZONE IN
+        # Fast crossing: same ID and recent observations only.
         if (
-            previous == "OUTSIDE"
-            and position == "INSIDE"
-            and history["outside_confirmed"]
-            and not history["counted"]
+            previous == "OUTSIDE" and position == "INSIDE"
+            and history["outside_confirmed"] and not history["counted"]
             and not self.has_pending_in(track_id)
             and not self.has_pending_out(track_id)
+            and not history["identity_uncertain"]
         ):
-            self.uncertain_events.append({
-                "track_id": track_id,
-                "class_name": history["class_name"],
-                "event": "IN",
-                "frame": self.current_frame,
-                "status": "PENDING",
-                "resolved": False
-            })
-
-            history["direction"] = None
+            history["direction"] = "IN"
             history["inside_frames"] = 0
-            history["outside_frames"] = 0
-            history["outside_confirmed"] = False
-            history["last_position"] = position
 
-            return "UNCERTAIN_IN"
-
-        # SKIPPED ZONE OUT
         if (
-            previous == "INSIDE"
-            and position == "OUTSIDE"
-            and (
-                history["counted"]
-                or self.get_product_count(
-                    history["class_name"]
-                ) > 0
-            )
+            previous == "INSIDE" and position == "OUTSIDE"
             and not self.has_pending_out(track_id)
             and not self.has_pending_in(track_id)
         ):
-            self.uncertain_events.append({
-                "track_id": track_id,
-                "class_name": history["class_name"],
-                "event": "OUT",
-                "frame": self.current_frame,
-                "status": "PENDING",
-                "resolved": False
-            })
-
-            history["direction"] = None
+            if self.can_start_out(track_id, history, frame_gap, class_name):
+                history["direction"] = "OUT"
+                history["class_locked"] = True
+                print(f"OUT_DIRECT_CROSSING | ID: {track_id}")
+            elif self.get_product_count(history["class_name"]) > 0:
+                history["direction"] = "UNCERTAIN_OUT"
             history["confirm_out_frames"] = 0
-            history["inside_frames"] = 0
-            history["outside_frames"] = 1
-            history["outside_confirmed"] = False
-            history["last_position"] = position
 
-            return "UNCERTAIN_OUT"
-        
         if position == "OUTSIDE":
+            history["inside_reviewed"] = False
+            history["inside_frames"] = 0
 
             if history["direction"] == "OUT":
                 if (
                     history["identity_uncertain"]
+                    or class_name != history["class_name"]
                     or self.get_product_count(history["class_name"]) == 0
                 ):
                     history["direction"] = "UNCERTAIN_OUT"
@@ -534,7 +657,7 @@ class CountingValidator:
                 history["last_position"] = position
 
 
-                if history["confirm_out_frames"] >= 5:
+                if history["confirm_out_frames"] >= self.out_confirm_frames:
                     self.uncertain_events.append({
                         "track_id": track_id,
                         "class_name": history["class_name"],
@@ -550,15 +673,25 @@ class CountingValidator:
                 return None
 
 
-            if history["direction"] == "OUT" and history["counted"]:
+            if history["direction"] == "OUT":
                 history["confirm_out_frames"] += 1
 
-                if history["confirm_out_frames"] >= 5:
+                if history["confirm_out_frames"] >= self.out_confirm_frames:
+                    if not self.decrease_product_count(
+                        history["class_name"]
+                    ):
+                        history["direction"] = None
+                        history["confirm_out_frames"] = 0
+                        history["last_position"] = position
+                        return None
+
                     history["counted"] = False
-                    self.decrease_product_count(history["class_name"])
+                    history["class_locked"] = False
+                    history["class_votes"] = [class_name]
+                    history["class_stable"] = False                    
                     history["direction"] = None
                     history["confirm_out_frames"] = 0
-                    history["outside_frames"] = 5
+                    history["outside_frames"] = self.outside_confirm_frames
                     history["outside_confirmed"] = True
                     history["last_position"] = position
                     return "OUT"
@@ -569,8 +702,10 @@ class CountingValidator:
                 else:
                     history["outside_frames"] = 1
 
-                if history["outside_frames"] >= 3:
+                if history["outside_frames"] >= self.outside_confirm_frames:
                     history["outside_confirmed"] = True
+                    if not history["counted"] and not self.has_pending_in(track_id) and not self.has_pending_out(track_id):
+                        history["identity_uncertain"] = False
 
                 if history["direction"] == "IN":
                     history["direction"] = None
@@ -584,21 +719,33 @@ class CountingValidator:
                     history["outside_confirmed"]
                     and not history["counted"]
                     and not self.has_pending_out(track_id)
+                    and not self.has_pending_in(track_id)
+                    and not history["identity_uncertain"]
                 ):
                     history["direction"] = "IN"
 
 
             
             elif previous == "INSIDE":
-                if (
-                    history["counted"]
-                    and not history["identity_uncertain"]
+
+                if self.can_start_out(
+                    track_id, history, frame_gap, class_name
                 ):
                     history["direction"] = "OUT"
+                    history["class_locked"] = True
 
-                elif self.get_product_count(history["class_name"]) > 0:
+                    print(
+                        f"OUT_STARTED | ID: {track_id}"
+                        f" | Product: {history['class_name']}"
+                        f" | Previously Counted: {history['counted']}"
+                    )
+
+                elif (
+                    self.get_product_count(history["class_name"]) > 0
+                    and not self.has_pending_in(track_id)
+                    and not self.has_pending_out(track_id)
+                ):
                     history["direction"] = "UNCERTAIN_OUT"
-
 
             history["inside_frames"] = 0
             history["confirm_out_frames"] = 0
@@ -614,8 +761,9 @@ class CountingValidator:
                 history["inside_frames"] += 1
 
                 if (
-                    history["inside_frames"] >= 5
+                    history["inside_frames"] >= self.in_confirm_frames
                     and history["class_stable"]
+                    and not history["identity_uncertain"]
                 ):
                     history["counted"] = True
                     history["class_locked"] = True
@@ -630,7 +778,7 @@ class CountingValidator:
                     )
 
                     history["direction"] = None
-                    history["inside_frames"] = 0
+                    history["inside_frames"] = self.in_confirm_frames
                     history["outside_confirmed"] = False
                     history["outside_frames"] = 0
                     history["last_position"] = position
@@ -639,7 +787,64 @@ class CountingValidator:
             elif history["direction"] in ("OUT", "UNCERTAIN_OUT"):
                 history["direction"] = None
                 history["confirm_out_frames"] = 0
+                history["inside_frames"] = 1
+                if not history["counted"]:
+                    history["class_locked"] = False
+                print(f"OUT_CANCELLED | ID: {track_id}")
 
+            elif history["direction"] is None:
+
+                if (frame_gap <= self.short_gap
+                    and previous == "INSIDE"
+                    and history["inside_frames"] >= 1
+                    and history["class_stable"]
+                    and not self.has_pending_in(track_id)
+                    and not self.has_pending_out(track_id)
+                    and self.get_product_count(history["class_name"]) > 0):
+                    history["identity_uncertain"] = False
+
+                if previous == "INSIDE" and frame_gap <= self.short_gap:
+                    history["inside_frames"] += 1
+                else:
+                    history["inside_frames"] = 1
+
+                if (
+                    not history["counted"]
+                    and not self.has_pending_in(track_id)
+                    and not self.has_pending_out(track_id)
+                    and not history.get("inside_reviewed", False)
+                    and history["inside_frames"] >= self.in_confirm_frames
+                    and history["class_stable"]
+                ):
+
+                    if self.get_product_count(
+                        history["class_name"]
+                    ) > 0:
+
+                        history["inside_reviewed"] = True
+
+                        print(
+                            f"INSIDE_OBSERVED | ID: {track_id}"
+                            f" | Product: {history['class_name']}"
+                        )
+
+                    else:
+
+                        self.uncertain_events.append({
+                            "track_id": track_id,
+                            "class_name": history["class_name"],
+                            "event": "IN",
+                            "frame": self.current_frame,
+                            "status": "PENDING",
+                            "resolved": False
+                        })
+
+                        history["inside_reviewed"] = True
+                        history["last_position"] = position
+
+                        return "UNCERTAIN_IN"
+
+                    
         history["last_position"] = position
         return None
 
@@ -651,6 +856,7 @@ class CountingValidator:
         for event in self.uncertain_events:
             if (
                 event["track_id"] == track_id
+                and event["event"] == "OUT"
                 and not event.get("resolved", False)
             ):
                 event["status"] = "NEEDS_REVIEW"
@@ -679,45 +885,33 @@ class CountingValidator:
 
 
 if __name__ == "__main__":
-    validator = CountingValidator()
+    def feed(v, points, tid=1):
+        events = []
+        for x in points:
+            v.advance_frame()
+            if x is not None:
+                e = v.update_tracking(tid, x, 240, "aqua_600ml")
+                if e: events.append(e)
+        return events
 
-    test_frames = (
-        [(5, 100, 200)] * 3 +
-        [(5, 150, 200)] * 2 +
-        [(5, 220, 200)] * 5 +
-        [None] * 30 +
-        [(9, 150, 200)] * 4 +
-        [(9, 350, 250)] * 5
-    )
-
-    events = []
-
-    for frame, obj in enumerate(test_frames, start=1):
-        validator.advance_frame()
-
-        if obj is None:
-            continue
-
-        track_id, x, y = obj
-
-        event = validator.update_tracking(
-            track_id, x, y, "aqua_600ml"
-        )
-
-        print(
-            f"Frame {frame}: ID={track_id} | "
-            f"{validator.get_position(x, y)} | "
-            f"Event={event}"
-        )
-
-        if event is not None:
-            events.append((frame, track_id, event))
-
-    print("\n=== RINGKASAN EVENT ===")
-    print(events)
-
-    assert events == [(10, 5, "IN")], (
-        f"FAILED: Unexpected events {events}"
-    )
-
-    print("TEST ID CHANGE NEAR BOX EDGE: PASS")
+    v = CountingValidator()
+    assert feed(v, [100]*2 + [150] + [250]*3) == ["IN"]
+    assert feed(v, [250]*10) == []
+    assert v.get_product_count("aqua_600ml") == 1
+    assert feed(v, [150] + [100]*3) == ["OUT"]
+    assert v.get_product_count("aqua_600ml") == 0
+    print("Normal IN / OUT and no double count: PASS")
+    v.reset_session()
+    assert feed(v, [100]*2 + [250]*3) == ["IN"]
+    assert feed(v, [100]*3) == ["OUT"]
+    print("Fast crossing IN / OUT: PASS")
+    v.reset_session()
+    assert feed(v, [100]*2 + [150, 250, None, 250, 250]) == ["IN"]
+    print("One missing frame: PASS")
+    v.reset_session()
+    assert feed(v, [250]*5) == ["UNCERTAIN_IN"]
+    assert v.get_product_count("aqua_600ml") == 0
+    assert not v.can_finish_packing()
+    assert v.resolve_uncertain_in(0, True, "aqua_600ml")
+    assert v.get_product_count("aqua_600ml") == 1
+    print("Unknown inside ID requires review: PASS")

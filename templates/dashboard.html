@@ -1,359 +1,438 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PackRight AI | Packing Dashboard</title><style>*{box-sizing:border-box}body{margin:0;font:15px/1.5 Arial,sans-serif;background:#f1f5f9;color:#172b4d}header{background:#142c50;color:white;padding:18px 32px}header h2,header p{margin:0}header p{color:#bdcbe0;font-size:13px}main{max-width:1500px;margin:20px auto;padding:0 24px;display:grid;gap:16px}.card{background:white;border:1px solid #e2e8f0;border-radius:14px;padding:20px;min-width:0}.card h2{font-size:17px;margin:0 0 12px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.badge{padding:8px 12px;border-radius:8px;font-weight:bold;font-size:12px}.muted,#session-info{color:#64748b;font-size:13px}#order-id{font-size:26px;font-weight:bold;margin:0}#session-info,#message{margin:6px 0}.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.metric{background:#f5f8fc;border-radius:10px;padding:12px 16px}.metric p{margin:0;color:#64748b;font-size:13px}.metric h2{font-size:30px;margin:3px 0 0}.workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}.stack{display:grid;gap:16px;min-width:0}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:12px 9px;border-bottom:1px solid #e5eaf0}th{background:#f5f8fc}td:nth-child(2),td:nth-child(3){text-align:center}th:nth-child(2),th:nth-child(3){text-align:center}.live-camera-container{width:100%;aspect-ratio:4/3;background:#111827;border-radius:10px;overflow:hidden;position:relative}#live-camera-feed{width:100%;height:100%;object-fit:contain}#live-camera-feed[hidden]{display:none}#camera-placeholder{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9ca3af;text-align:center;padding:12px}#camera-feed-status{font-size:12px;font-weight:bold;margin:10px 0 0;color:#9ca3af}.status{padding:16px;background:#eef2f7;border-radius:8px;font-weight:bold;text-align:center}.details{display:flex;flex-wrap:wrap;gap:8px 20px;color:#64748b;font-size:13px}.details strong{color:#172b4d}.progress-track{height:10px;background:#e2e8f0;border-radius:8px;overflow:hidden;margin:8px 0 14px}#progress-fill{height:100%;width:0;background:#2563eb}.issues{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.issues div{padding:10px;background:#f8fafc;border-radius:8px;font-size:13px}.issues strong{display:block;font-size:22px}.issues div:first-child{color:#92400e}.issues div:nth-child(2),.issues div:nth-child(3){color:#b91c1c}@media(max-width:900px){.workspace{grid-template-columns:1fr}}@media(max-width:520px){main{padding:0 12px}header{padding:16px}.card{padding:14px}.metrics{gap:6px}.metric{padding:8px}.metric p{font-size:11px}.metric h2{font-size:24px}th,td{padding:8px 5px}}</style></head><body><header><h2>PackRight AI</h2><p>Intelligent Packing Verification System</p></header><main>
+<section class="card"><div class="top"><div><span class="muted">Active order</span><p id="order-id">No order selected</p></div><span class="badge" id="order-status">WAITING</span></div><p id="session-info">No active session</p><p class="muted">Scan an order barcode using the mobile scanner.</p><p id="message" role="status"></p></section>
+<section class="metrics" aria-label="Counting validation"><div class="metric"><p>Expected Quantity</p><h2 id="total-expected">0</h2></div><div class="metric"><p>Detected Quantity</p><h2 id="total-detected">0</h2></div><div class="metric"><p>Pending Review</p><h2 id="pending-review">0</h2></div></section>
+<div class="workspace"><section class="card"><h2>Live AI Detection</h2><div class="live-camera-container"><img id="live-camera-feed" alt="Live YOLO Camera" hidden><div id="camera-placeholder">Waiting for camera feed...</div></div><p id="camera-feed-status">CAMERA STANDBY</p></section><div class="stack"><section class="card"><h2>Order Details</h2><div class="table-wrap"><table><thead><tr><th>Product</th><th>Expected</th><th>Detected</th><th>Status</th></tr></thead><tbody id="order-table"><tr><td colspan="4">No order loaded.</td></tr></tbody></table></div></section><section class="card"><div class="top"><h2>Packing Progress</h2><strong id="progress-value">0%</strong></div><div class="progress-track"><div id="progress-fill"></div></div><p class="muted" id="progress-caption">0 / 0 required items detected</p><div class="issues"><div>Missing<strong id="missing-count">0</strong></div><div>Excess<strong id="excess-count">0</strong></div><div>Wrong items<strong id="wrong-count">0</strong></div></div></section><section class="card"><h2>Verification Result</h2><div class="status" id="verification">WAITING FOR ORDER</div><p class="muted">100% progress does not guarantee PASS. Check discrepancies and pending review.</p><div class="details"><span>Active Movement: <strong id="active-movement">NO</strong></span><span>Can Finish: <strong id="can-finish">NO</strong></span><span>Processed Frames: <strong id="current-frame">0</strong></span></div></section></div></div></main><script>
+function updateProgress(products, wrongItems) {
+    const expected = products.reduce((sum,p)=>sum+p.expected,0);
+    const matched = products.reduce((sum,p)=>sum+Math.min(p.expected,p.detected),0);
+    const missing = products.reduce((sum,p)=>sum+Math.max(0,p.expected-p.detected),0);
+    const excess = products.reduce((sum,p)=>sum+Math.max(0,p.detected-p.expected),0);
+    const wrong = wrongItems.reduce((sum,p)=>sum+p.detected,0);
+    const percent = expected ? Math.floor(100*matched/expected) : 0;
+    document.getElementById("progress-value").textContent = percent + "%";
+    document.getElementById("progress-fill").style.width = percent + "%";
+    document.getElementById("progress-caption").textContent = matched + " / " + expected + " required items detected";
+    document.getElementById("missing-count").textContent = missing;
+    document.getElementById("excess-count").textContent = excess;
+    document.getElementById("wrong-count").textContent = wrong;
+}
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport"
-        content="width=device-width, initial-scale=1">
-  <title>Warehouse Verification Dashboard</title>
 
-  <style>
-    * { box-sizing: border-box; }
+const statusColors = {
+    "WAITING FOR ORDER": ["#eef2f7", "#64748b"],
+    "WAITING FOR CAMERA": ["#dbeafe", "#1d4ed8"],
+    "PACKING IN PROGRESS": ["#fff0c2", "#8b6500"],
+    "REVIEW REQUIRED": ["#ffedd5", "#c2410c"],
+    "WRONG ITEM DETECTED": ["#ffcdd2", "#b71c1c"],
+    "READY TO FINISH": ["#dbeafe", "#1d4ed8"],
+    "PASS": ["#c8e6c9", "#1b5e20"],
+    "FAIL": ["#ffcdd2", "#b71c1c"],
+    "CONNECTION ERROR": ["#ffcdd2", "#b71c1c"]
+};
 
-    body {
-      margin: 0;
-      font-family: Arial, sans-serif;
-      background: #f3f6fb;
-      color: #172b4d;
+
+// ==========================================
+// UPDATE DASHBOARD STATUS
+// ==========================================
+
+function updateStatus(status) {
+
+    const verification =
+        document.getElementById("verification");
+
+    const orderStatus =
+        document.getElementById("order-status");
+
+    const colors =
+        statusColors[status] ||
+        ["#eef2f7", "#64748b"];
+
+    verification.textContent = status;
+    orderStatus.textContent = status;
+
+    verification.style.backgroundColor = colors[0];
+    verification.style.color = colors[1];
+
+    orderStatus.style.backgroundColor = colors[0];
+    orderStatus.style.color = colors[1];
+}
+
+
+// ==========================================
+// RESET DASHBOARD
+// ==========================================
+
+function resetDashboard() {
+    updateProgress([], []);
+
+    document.getElementById("order-id").textContent =
+        "No order selected";
+
+    document.getElementById("session-info").textContent =
+        "No active session";
+
+    document.getElementById("order-table").innerHTML =
+        '<tr><td colspan="4">No order loaded.</td></tr>';
+
+    document.getElementById("total-expected").textContent = 0;
+    document.getElementById("total-detected").textContent = 0;
+    document.getElementById("pending-review").textContent = 0;
+
+    document.getElementById("pending-review").style.color =
+        "#172b4d";
+
+    document.getElementById("active-movement").textContent = "NO";
+    document.getElementById("can-finish").textContent = "NO";
+    document.getElementById("current-frame").textContent = 0;
+
+    document.getElementById("message").textContent = "";
+
+    updateStatus("WAITING FOR ORDER");
+}
+
+
+// ==========================================
+// RENDER PRODUCT TABLE
+// ==========================================
+
+function renderProducts(products, wrongItems) {
+
+    const tbody =
+        document.getElementById("order-table");
+
+    tbody.innerHTML = "";
+
+    products.forEach(product => {
+
+        const row = document.createElement("tr");
+
+        const values = [
+            product.ProductName,
+            product.expected,
+            product.detected,
+            product.status
+        ];
+
+        values.forEach(value => {
+
+            const cell = document.createElement("td");
+
+            cell.textContent = value;
+
+            row.appendChild(cell);
+        });
+
+        if (product.status === "KURANG") {
+
+            row.style.backgroundColor = "#fff8e1";
+
+        } else if (product.status === "BERLEBIH") {
+
+            row.style.backgroundColor = "#ffe5e5";
+
+        } else if (product.status === "SESUAI") {
+
+            row.style.backgroundColor = "#e8f5e9";
+        }
+
+        tbody.appendChild(row);
+    });
+
+
+    wrongItems.forEach(product => {
+
+        const row = document.createElement("tr");
+
+        const values = [
+            product.ProductName,
+            0,
+            product.detected,
+            "WRONG ITEM"
+        ];
+
+        values.forEach(value => {
+
+            const cell = document.createElement("td");
+
+            cell.textContent = value;
+
+            row.appendChild(cell);
+        });
+
+        row.style.backgroundColor = "#ffcdd2";
+        row.style.color = "#b71c1c";
+        row.style.fontWeight = "bold";
+
+        tbody.appendChild(row);
+    });
+
+    if (products.length === 0 && wrongItems.length === 0) {
+
+        tbody.innerHTML =
+            '<tr><td colspan="4">No products found.</td></tr>';
+    }
+}
+
+
+// ==========================================
+// RENDER DASHBOARD
+// ==========================================
+
+function renderDashboard(data) {
+
+    if (!data.order_id || data.session_id === null) {
+
+        resetDashboard();
+
+        return;
     }
 
-    header {
-      background: #142c50;
-      color: white;
-      padding: 22px 40px;
+    document.getElementById("order-id").textContent =
+        data.order_id;
+
+    document.getElementById("session-info").textContent =
+        "Session ID: " + data.session_id +
+        " | Status: " + data.session_status;
+
+    renderProducts(
+        data.products,
+        data.wrong_items
+    );
+
+
+    updateProgress(data.products, data.wrong_items);
+
+    // Hitung total expected quantity
+    const totalExpected = data.products.reduce(
+        (total, product) => total + product.expected,
+        0
+    );
+
+
+    // Hitung total detected quantity
+    const totalDetected = data.products.reduce(
+        (total, product) => total + product.detected,
+        0
+    ) + data.wrong_items.reduce(
+        (total, product) => total + product.detected,
+        0
+    );
+
+
+    document.getElementById("total-expected").textContent =
+        totalExpected;
+
+    document.getElementById("total-detected").textContent =
+        totalDetected;
+
+
+    const pendingReview =
+        document.getElementById("pending-review");
+
+    pendingReview.textContent =
+        data.uncertain_count;
+
+    pendingReview.style.color =
+        data.uncertain_count > 0
+            ? "#c2410c"
+            : "#172b4d";
+
+
+    document.getElementById("active-movement").textContent =
+        data.has_active_movements ? "YES" : "NO";
+
+    document.getElementById("can-finish").textContent =
+        data.session_status === "FINISHED"
+            ? "COMPLETED"
+            : data.can_finish ? "YES" : "NO";
+
+    document.getElementById("current-frame").textContent =
+        data.session_status === "FINISHED"
+            ? "-"
+            : data.current_frame;
+
+    updateStatus(data.dashboard_status);
+
+
+    // Informasi tambahan
+    const message =
+        document.getElementById("message");
+
+    if (data.dashboard_status === "REVIEW REQUIRED") {
+
+        message.textContent =
+            data.uncertain_count +
+            " uncertain counting event(s) detected. Packing verification cannot be finalized yet.";
+
+    } else if (data.dashboard_status === "READY TO FINISH") {
+
+        message.textContent =
+            "All items matched. Press Finish Packing on the mobile scanner.";
+
+    } else if (data.dashboard_status === "WAITING FOR CAMERA") {
+
+        message.textContent =
+            "Waiting for YOLO detection frames.";
+
+    } else if (data.session_status === "FINISHED") {
+
+        if (data.dashboard_status === "PASS") {
+
+            message.textContent =
+                "Verification successful. All required products matched. Scan the next order to continue.";
+
+        } else if (data.dashboard_status === "FAIL") {
+
+            message.textContent =
+                "Verification failed. Check missing, excess, and wrong items in the order details.";
+
+        } else {
+
+            message.textContent =
+                "Packing session completed.";
+
+        }
+
+    } else if (data.wrong_items.length > 0) {
+
+        message.textContent =
+            "Wrong items detected. Remove incorrect products.";
+
+    } else {
+
+        message.textContent = "";
     }
-
-    header h2 { margin: 0; }
-
-    header p {
-      margin: 6px 0 0;
-      color: #bdcbe0;
-    }
-
-    main {
-      max-width: 1150px;
-      margin: 35px auto;
-      padding: 0 20px;
-    }
-
-    .card {
-      background: white;
-      border-radius: 14px;
-      padding: 26px;
-      margin-bottom: 22px;
-      box-shadow: 0 4px 18px #152a4510;
-    }
-
-    .top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 15px;
-    }
-
-    .badge {
-      padding: 9px 15px;
-      border-radius: 30px;
-      background: #fff0c2;
-      color: #8b6500;
-      font-weight: bold;
-    }
-
-    input {
-      padding: 13px;
-      border: 1px solid #ccd5e0;
-      border-radius: 8px;
-      width: 220px;
-      max-width: 100%;
-      font-size: 15px;
-    }
-
-    button {
-      background: #2563eb;
-      color: white;
-      border: none;
-      border-radius: 8px;
-      padding: 13px 20px;
-      cursor: pointer;
-      font-weight: bold;
-    }
-
-    button:hover { background: #1d4ed8; }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      margin-top: 20px;
-    }
-
-    th, td {
-      text-align: left;
-      padding: 15px;
-      border-bottom: 1px solid #e5eaf0;
-    }
-
-    th { background: #f5f8fc; }
-
-    .camera {
-      min-height: 250px;
-      background: #172b4d;
-      border-radius: 12px;
-      color: #cbd5e1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      padding: 20px;
-    }
-
-    .status {
-      padding: 16px;
-      background: #eef2f7;
-      border-radius: 8px;
-      font-weight: bold;
-      text-align: center;
-    }
-
-    @media (max-width: 600px) {
-      header { padding: 20px; }
-      .top { flex-direction: column; align-items: start; }
-      table { font-size: 13px; }
-      th, td { padding: 10px; }
-    }
-  </style>
-</head>
-
-<body>
-
-<header>
-  <h2>Warehouse Verification System</h2>
-  <p>AI-Powered Real-Time Order Verification</p>
-</header>
-
-<main>
-
-  <section class="card">
-    <div class="top">
-      <div>
-        <h2>Order Information</h2>
-        <p id="order-id">No order selected</p>
-      </div>
-      <span class="badge" id="order-status">
-        WAITING
-      </span>
-    </div>
-
-    <p>Enter an Order ID to test the dashboard:</p>
-
-    <input
-      type="text"
-      id="order-input"
-      placeholder="Example: ORD001"
-      value="ORD001"
-    >
-
-    <button onclick="loadOrder()">Load Order</button>
-
-    <p id="message"></p>
-  </section>
-
-  <section class="card">
-    <h2>Order Details</h2>
-
-    <table>
-      <thead>
-        <tr>
-          <th>Product</th>
-          <th>Expected</th>
-          <th>Detected</th>
-          <th>Status</th>
-        </tr>
-      </thead>
-      <tbody id="order-table">
-        <tr>
-          <td colspan="4">
-            No order loaded.
-          </td>
-        </tr>
-      </tbody>
-    </table>
-  </section>
-
-  <section class="card">
-    <h2>Live AI Detection</h2>
-
-    <div class="camera">
-      Camera feed will appear here
-      after YOLO integration.
-    </div>
-  </section>
-
-  <section class="card">
-    <h2>Verification Result</h2>
-    <div class="status" id="verification">
-      WAITING FOR ORDER
-    </div>
-  </section>
-
-</main>
+}
 
 
-<script>
-let lastActiveOrder = null;
+// ==========================================
+// FETCH DASHBOARD STATE
+// ==========================================
 
-// Menampilkan data order dan hasil verifikasi
-async function loadOrder() {
-    const orderId = document
-        .getElementById("order-input")
-        .value.trim().toUpperCase();
-
-    if (!orderId) return;
+async function refreshDashboard() {
 
     try {
+
         const response = await fetch(
-            `/api/packing/${encodeURIComponent(orderId)}`
+            "/api/dashboard-state",
+            {
+                cache: "no-store",
+                signal: AbortSignal.timeout(5000)
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+
+            throw new Error(
+                data.error || "Failed to load dashboard"
+            );
+        }
+
+        renderDashboard(data);
+
+    } catch (error) {
+
+        console.error(error);
+
+        resetDashboard();
+
+        updateStatus("CONNECTION ERROR");
+
+        document.getElementById("message").textContent =
+            "Dashboard unavailable: " + error.message;
+
+    } finally {
+
+        // Request berikutnya hanya berjalan
+        // setelah request sebelumnya selesai
+        setTimeout(refreshDashboard, 1000);
+    }
+}
+
+
+// ==========================================
+// INITIALIZATION
+// ==========================================
+
+resetDashboard();
+refreshDashboard();
+
+
+
+let liveCameraUrl = null;
+
+async function updateLiveCamera() {
+
+    const cameraImage = document.getElementById(
+        "live-camera-feed"
+    );
+
+    const placeholder = document.getElementById(
+        "camera-placeholder"
+    );
+
+    const cameraStatus = document.getElementById(
+        "camera-feed-status"
+    );
+
+    try {
+
+        const response = await fetch(
+            "/api/camera-frame",
+            {
+                cache: "no-store",
+                signal: AbortSignal.timeout(1500)
+            }
         );
 
         if (!response.ok) {
-            throw new Error("Order tidak ditemukan");
+            throw new Error("Camera feed unavailable");
         }
 
-        const data = await response.json();
+        const imageBlob = await response.blob();
 
-        document.getElementById("order-id").textContent =
-            data.order_id;
+        const newUrl = URL.createObjectURL(imageBlob);
 
-        const tbody = document.getElementById("order-table");
-        tbody.innerHTML = "";
+        cameraImage.src = newUrl;
 
-        // 1. Tampilkan produk yang dipesan
-        data.products.forEach(product => {
-            const row = document.createElement("tr");
-
-            const values = [
-                product.ProductName,
-                product.expected,
-                product.detected,
-                product.status
-            ];
-
-            values.forEach(value => {
-                const cell = document.createElement("td");
-                cell.textContent = value;
-                row.appendChild(cell);
-            });
-
-            if (product.status === "KURANG") {
-                row.style.backgroundColor = "#fff8e1";
-            } else if (product.status === "BERLEBIH") {
-                row.style.backgroundColor = "#ffe5e5";
-            } else {
-                row.style.backgroundColor = "#e8f5e9";
-            }
-
-            tbody.appendChild(row);
-        });
-
-        // 2. Tampilkan produk salah (WRONG ITEM)
-        data.wrong_items.forEach(product => {
-            const row = document.createElement("tr");
-
-            const values = [
-                product.ProductName,
-                0,
-                product.detected,
-                "WRONG ITEM"
-            ];
-
-            values.forEach(value => {
-                const cell = document.createElement("td");
-                cell.textContent = value;
-                row.appendChild(cell);
-            });
-
-            row.style.backgroundColor = "#ffcdd2";
-            row.style.color = "#b71c1c";
-            row.style.fontWeight = "bold";
-
-            tbody.appendChild(row);
-        });
-
-        // 3. Tampilkan hasil verifikasi
-        const verification = document.getElementById("verification");
-        const orderStatus = document.getElementById("order-status");
-
-        if (data.has_wrong_items) {
-            verification.textContent =
-                "WARNING: WRONG ITEM DETECTED";
-
-            verification.style.backgroundColor = "#ffcdd2";
-            verification.style.color = "#b71c1c";
-
-            orderStatus.textContent = "WRONG ITEM";
-            orderStatus.style.backgroundColor = "#ffcdd2";
-            orderStatus.style.color = "#b71c1c";
-
-        } else if (data.is_pass) {
-            verification.textContent =
-                "PASS - ALL ITEMS MATCHED";
-
-            verification.style.backgroundColor = "#c8e6c9";
-            verification.style.color = "#1b5e20";
-
-            orderStatus.textContent = "PASS";
-            orderStatus.style.backgroundColor = "#c8e6c9";
-            orderStatus.style.color = "#1b5e20";
-
-        } else {
-            verification.textContent =
-                "PACKING IN PROGRESS - ITEMS NOT MATCHED";
-
-            verification.style.backgroundColor = "#fff0c2";
-            verification.style.color = "#8b6500";
-
-            orderStatus.textContent = "IN PROGRESS";
-            orderStatus.style.backgroundColor = "#fff0c2";
-            orderStatus.style.color = "#8b6500";
+        if (liveCameraUrl !== null) {
+            URL.revokeObjectURL(liveCameraUrl);
         }
 
-        document.getElementById("message").textContent = "";
+        liveCameraUrl = newUrl;
+
+        cameraImage.hidden = false;
+        placeholder.style.display = "none";
+
+        cameraStatus.textContent = "CAMERA LIVE";
+        cameraStatus.style.color = "#22c55e";
 
     } catch (error) {
-        console.error(error);
 
-        document.getElementById("message").textContent =
-            "Gagal memuat order: " + error.message;
+        cameraImage.hidden = true;
+        cameraImage.removeAttribute("src");
+
+        if (liveCameraUrl !== null) {
+            URL.revokeObjectURL(liveCameraUrl);
+            liveCameraUrl = null;
+        }
+
+        placeholder.style.display = "flex";
+
+        cameraStatus.textContent = "CAMERA STANDBY";
+        cameraStatus.style.color = "#9ca3af";
+
+    } finally {
+
+        setTimeout(updateLiveCamera, 100);
+
     }
 }
 
-// Cek apakah ada barcode order baru yang discan
-async function checkActiveOrder() {
-    try {
-        const response = await fetch("/api/active-order");
-        const data = await response.json();
-
-        if (data.order_id && data.order_id !== lastActiveOrder) {
-            lastActiveOrder = data.order_id;
-
-            document.getElementById("order-input").value =
-                data.order_id;
-
-            await loadOrder();
-        }
-
-    } catch (error) {
-        console.error("Failed to check active order:", error);
-    }
-}
-
-// Refresh data otomatis setiap 1 detik
-setInterval(checkActiveOrder, 1000);
-setInterval(loadOrder, 1000);
-
-checkActiveOrder();
-loadOrder();
-</script>
+updateLiveCamera();
 
 
-</body>
-</html>
+
+</script></body></html>

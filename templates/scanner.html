@@ -5,7 +5,8 @@
   <meta charset="UTF-8">
   <meta name="viewport"
         content="width=device-width, initial-scale=1">
-  <title>Warehouse Barcode Scanner</title>
+
+  <title>PackRight AI - Barcode Scanner</title>
 
   <script src="https://unpkg.com/html5-qrcode"></script>
 
@@ -34,8 +35,14 @@
     #result {
       font-weight: bold;
       padding: 15px;
+      overflow-wrap: anywhere;
     }
 
+    #session-info {
+      color: #64748b;
+      font-size: 14px;
+      margin-bottom: 20px;
+    }
 
     button {
       width: 100%;
@@ -47,156 +54,589 @@
       font-size: 16px;
       font-weight: bold;
       cursor: pointer;
+      margin-top: 10px;
     }
 
-    button:disabled {
+    #cancel-btn {
+      background: #dc2626;
+    }
+
+    button:disabled,
+    #cancel-btn:disabled {
       background: #94a3b8;
       cursor: not-allowed;
     }
 
+    /* PackRight AI - UI Enhancement */
+
+    body {
+        background: #f3f6fb;
+        color: #172b4d;
+        font-family: Arial, sans-serif;
+    }
+
+    .card {
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 4px 18px #152a4510;
+        border-radius: 18px;
+    }
+
+    .card h2 {
+        color: #142c50;
+        font-size: 28px;
+        margin-bottom: 8px;
+    }
+
+    .card p {
+        line-height: 1.5;
+    }
+
+    #result {
+        background: #eef2f7;
+        border-radius: 10px;
+        font-size: 14px;
+    }
+
+    #session-info {
+        background: #f5f8fc;
+        padding: 15px;
+        border-radius: 10px;
+        font-weight: bold;
+        color: #172b4d;
+    }
+
+    button {
+        min-height: 50px;
+        border-radius: 10px;
+    }
+
+    #cancel-btn {
+        background: white;
+        color: #dc2626;
+        border: 1px solid #dc2626;
+    }
+
+    button:disabled,
+    #cancel-btn:disabled {
+        background: #e2e8f0;
+        color: #94a3b8;
+        border: 1px solid #e2e8f0;
+    }
+
+    #verification-result {
+        padding: 18px;
+        margin: 15px 0;
+        border-radius: 12px;
+        overflow-wrap: anywhere;
+    }
+
+    #verification-result[hidden] {
+        display: none;
+    }
+
+    #verification-result.pass {
+        background: #dcfce7;
+        color: #166534;
+    }
+
+    #verification-result.fail {
+        background: #fee2e2;
+        color: #b91c1c;
+    }
+
+    #verification-result h2 {
+        color: inherit;
+        font-size: 30px;
+        margin: 0 0 8px;
+    }
+
+    #verification-result p {
+        font-size: 14px;
+        margin: 5px 0;
+    }
   </style>
 </head>
 
 <body>
+
   <div class="card">
-    <h2>Warehouse Barcode Scanner</h2>
-    <p>Scan the barcode on an order.</p>
+
+    <h2>PackRight AI</h2>
+
+    <p style="color: #64748b; font-size: 13px;">
+        Intelligent Packing Verification System
+    </p>
+
+    <hr style="border: 0; border-top: 1px solid #e2e8f0;">
+
+    <h3>Barcode Scanner</h3>
+
+    <p style="color: #64748b; font-size: 14px;">
+        Position the order barcode inside the scanning area.
+    </p>
+
+  <div id="verification-result" hidden>
+      <h2 id="verification-status"></h2>
+      <p id="verification-order"></p>
+      <p id="verification-message"></p>
+  </div>
+
 
     <div id="reader"></div>
-    <p id="result">Waiting for barcode...</p>
 
-    <button id="finish-btn" onclick="finishPacking()" disabled>
+    <p id="result">Checking packing session...</p>
+
+    <p id="session-info">No active session</p>
+
+    <button id="finish-btn"
+            onclick="finishPacking()"
+            disabled>
       Finish Packing
     </button>
+
+    <button id="cancel-btn"
+            onclick="cancelPacking()"
+            disabled>
+      Cancel Packing
+    </button>
+
   </div>
 
   <script>
+
     let processing = false;
-    let scanner;
+    let actionInProgress = false;
+
+    let activeSessionId = null;
+    let activeOrderId = null;
+
+    let scannerRunning = false;
+
+    const scanner = new Html5Qrcode("reader");
+
+    const result = document.getElementById("result");
+    const sessionInfo = document.getElementById("session-info");
+
+    const finishButton = document.getElementById("finish-btn");
+    const cancelButton = document.getElementById("cancel-btn");
+
+    function showVerificationResult(status, orderId) {
+
+        const panel = document.getElementById(
+            "verification-result"
+        );
+
+        const statusText = document.getElementById(
+            "verification-status"
+        );
+
+        const orderText = document.getElementById(
+            "verification-order"
+        );
+
+        const messageText = document.getElementById(
+            "verification-message"
+        );
+
+        panel.classList.remove("pass", "fail");
+
+        statusText.textContent = status;
+        orderText.textContent = "Order: " + orderId;
+
+        if (status === "PASS") {
+
+            panel.classList.add("pass");
+
+            messageText.textContent =
+                "Verification successful. All required products matched.";
+
+        } else if (status === "FAIL") {
+
+            panel.classList.add("fail");
+
+            messageText.textContent =
+                "Verification failed. Check the dashboard for discrepancies.";
+
+        } else {
+
+            messageText.textContent =
+                "Verification result unavailable. Check the dashboard.";
+        }
+
+        panel.hidden = false;
+    }
+
+
+    function hideVerificationResult() {
+
+        document.getElementById(
+            "verification-result"
+        ).hidden = true;
+    }
+
+
+    // ==========================================
+    // BUTTON STATE
+    // ==========================================
+
+    function updateButtons() {
+
+      const disabled =
+        activeSessionId === null || actionInProgress;
+
+      finishButton.disabled = disabled;
+      cancelButton.disabled = disabled;
+    }
+
+
+    // ==========================================
+    // ACTIVE SESSION
+    // ==========================================
+
+    function setActiveSession(orderId, sessionId) {
+
+      activeOrderId = orderId;
+      activeSessionId = sessionId;
+
+      sessionInfo.textContent =
+        "Order: " + orderId +
+        " | Session: " + sessionId;
+
+      updateButtons();
+    }
+
+
+    function clearActiveSession() {
+
+      activeOrderId = null;
+      activeSessionId = null;
+
+      sessionInfo.textContent = "No active session";
+
+      updateButtons();
+    }
+
+
+    // ==========================================
+    // SCANNER CONTROL
+    // ==========================================
+
+    async function startScanner() {
+
+        if (scannerRunning) return;
+        if (activeSessionId !== null) return;
+
+        processing = false;
+
+        result.textContent = "Starting camera...";
+
+        try {
+
+            await scanner.start(
+                { facingMode: "environment" },
+                {
+                    fps: 10,
+                    qrbox: {
+                        width: 250,
+                        height: 120
+                    }
+                },
+                onScanSuccess,
+                error => {}
+            );
+
+            scannerRunning = true;
+
+            if (activeSessionId === null && !processing) {
+                result.textContent = "CAMERA START SUCCESS";
+            }
+
+        } catch (error) {
+
+            console.error(error);
+
+            result.textContent =
+                "CAMERA START FAILED: " + String(error);
+        }
+    }
+
+
+    async function stopScanner() {
+
+      if (!scannerRunning) return;
+
+      await scanner.stop();
+
+      scannerRunning = false;
+    }
+
+
+    // ==========================================
+    // SCAN BARCODE
+    // ==========================================
 
     async function onScanSuccess(decodedText) {
+
       if (processing) return;
+      if (actionInProgress) return;
+      if (activeSessionId !== null) return;
+
       processing = true;
 
       const orderId = decodedText.trim().toUpperCase();
-      const result = document.getElementById("result");
 
-      result.textContent = "Processing " + orderId + "...";
+      result.textContent =
+        "Processing " + orderId + "...";
 
       try {
+
         const response = await fetch("/api/scan", {
           method: "POST",
+
           headers: {
             "Content-Type": "application/json"
           },
-          body: JSON.stringify({ order_id: orderId })
+
+          body: JSON.stringify({
+            order_id: orderId
+          })
         });
 
         const data = await response.json();
 
         if (!response.ok) {
-            if (response.status === 409) {
-                throw new Error(
-                    "Please finish " +
-                    data.active_order_id +
-                    " before scanning another order."
-                );
-            }
+
+          if (response.status === 409 &&
+              data.active_order_id) {
 
             throw new Error(
-                data.error || "Failed to scan order"
+              "Please finish or cancel " +
+              data.active_order_id +
+              " before scanning another order."
             );
+          }
+
+          throw new Error(
+            data.error || "Failed to scan order"
+          );
         }
 
+        setActiveSession(
+            data.order_id,
+            data.session_id
+        );
+
+        hideVerificationResult();
+
         result.textContent =
-          "Packing session active: " + orderId;
+            "Packing session active: " + data.order_id;
 
-        document.getElementById("finish-btn").disabled = false;
-
-        await scanner.stop();
+        await stopScanner();
 
       } catch (error) {
+
         result.textContent = error.message;
-        processing = false;
+
+        processing = activeSessionId !== null;
       }
     }
 
 
+    // ==========================================
+    // FINISH PACKING
+    // ==========================================
 
     async function finishPacking() {
-        const button = document.getElementById("finish-btn");
-        const result = document.getElementById("result");
 
-        if (!confirm("Finish this packing session?")) {
-            return;
+      if (activeSessionId === null) return;
+      if (actionInProgress) return;
+
+      if (!confirm("Finish this packing session?")) {
+        return;
+      }
+
+      actionInProgress = true;
+
+      updateButtons();
+
+      result.textContent = "Finishing packing...";
+
+      try {
+
+        const response = await fetch(
+          "/api/finish-packing",
+          {
+            method: "POST",
+
+            headers: {
+              "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+              session_id: activeSessionId
+            })
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+
+          throw new Error(
+            data.error || "Failed to finish packing"
+          );
         }
 
-        button.disabled = true;
-        result.textContent = "Finishing packing...";
+        const finishedOrderId = activeOrderId;
 
-        try {
-            const response = await fetch("/api/finish-packing", {
-                method: "POST"
-            });
+        clearActiveSession();
 
-            const data = await response.json();
+        showVerificationResult(
+            data.verification_result,
+            finishedOrderId
+        );
 
-            if (!response.ok) {
-                throw new Error(data.error || "Failed to finish packing");
-            }
+        await startScanner();
 
-            result.textContent =
-                "Packing finished! Result: " +
-                data.verification_result;
+      } catch (error) {
 
-            // Izinkan operator scan order berikutnya
-            processing = false;
+        result.textContent = error.message;
 
-            await scanner.start(
-                { facingMode: "environment" },
-                { fps: 10, qrbox: { width: 250, height: 120 } },
-                onScanSuccess,
-                error => {}
-            );
+      } finally {
 
-        } catch (error) {
-            result.textContent = error.message;
-            button.disabled = false;
-        }
+        actionInProgress = false;
+
+        updateButtons();
+      }
     }
 
 
+    // ==========================================
+    // CANCEL PACKING
+    // ==========================================
+
+    async function cancelPacking() {
+
+      if (activeSessionId === null) return;
+      if (actionInProgress) return;
+
+      const confirmed = confirm(
+        "Cancel packing for " + activeOrderId + "?\n\n" +
+        "Current packing counts will be reset.\n" +
+        "Empty the box before starting again."
+      );
+
+      if (!confirmed) return;
+
+      actionInProgress = true;
+
+      updateButtons();
+
+      result.textContent = "Cancelling packing...";
+
+      try {
+
+        const response = await fetch(
+          "/api/abort-packing",
+          {
+            method: "POST",
+
+            headers: {
+              "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+              session_id: activeSessionId
+            })
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+
+          throw new Error(
+            data.error || "Failed to cancel packing"
+          );
+        }
+
+        clearActiveSession();
+
+        result.textContent =
+          "Packing cancelled successfully. " +
+          "Empty the box before scanning again.";
+
+        await startScanner();
+
+      } catch (error) {
+
+        result.textContent = error.message;
+
+      } finally {
+
+        actionInProgress = false;
+
+        updateButtons();
+      }
+    }
+
+
+    // ==========================================
+    // CHECK EXISTING SESSION
+    // ==========================================
 
     async function checkPackingSession() {
-        try {
-            const response = await fetch("/api/active-order");
-            const data = await response.json();
 
-            if (data.order_id) {
-                document.getElementById("result").textContent =
-                    "Packing session active: " + data.order_id;
+      try {
 
-                document.getElementById("finish-btn").disabled = false;
-            }
-        } catch (error) {
-            console.error("Failed to check packing session:", error);
+        const response = await fetch(
+          "/api/active-order",
+          { cache: "no-store" }
+        );
+
+        if (!response.ok) {
+          throw new Error("Failed to check session");
         }
+
+        const data = await response.json();
+
+        if (data.order_id && data.session_id) {
+
+          setActiveSession(
+            data.order_id,
+            data.session_id
+          );
+
+          processing = true;
+
+          result.textContent =
+            "Packing session active: " + data.order_id;
+
+        } else {
+
+          clearActiveSession();
+
+          result.textContent =
+            "Waiting for barcode...";
+
+          await startScanner();
+        }
+
+      } catch (error) {
+
+        result.textContent =
+          "Backend connection error: " + error.message;
+      }
     }
 
-checkPackingSession();
 
+    // ==========================================
+    // INITIALIZATION
+    // ==========================================
 
-    scanner = new Html5Qrcode("reader");
+    checkPackingSession();
 
-    scanner.start(
-      { facingMode: "environment" },
-      { fps: 10, qrbox: { width: 250, height: 120 } },
-      onScanSuccess,
-      error => {}
-    ).catch(error => {
-      document.getElementById("result").textContent =
-        "Camera error: " + error;
-    });
   </script>
+
 </body>
 </html>
