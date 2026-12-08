@@ -4,7 +4,6 @@ import torch
 import requests
 from ultralytics import YOLO
 from counting_validator import CountingValidator
-from diagnostic_logger import DiagnosticLogger
 
 DEBUG = False
 SHOW_PREVIEW = False
@@ -143,14 +142,6 @@ session_data = {
 }
 
 try:
-    DEBUG_LOGGING = True
-
-    diagnostic = DiagnosticLogger(
-        enabled=DEBUG_LOGGING
-    )
-
-    frame_number = 0
-
     while True:
         t_start = time.perf_counter()
 
@@ -161,7 +152,6 @@ try:
         if not ret:
             break
 
-        frame_number += 1
 
         # Samakan resolusi dengan koordinat validator
         frame = cv2.resize(frame, (640, 480))
@@ -236,15 +226,6 @@ try:
 
             active_session_id = new_session_id
             active_order_id = new_order_id
-
-            # DIAGNOSTIC LOGGING
-            if active_session_id is not None:
-                diagnostic.start_session(
-                    active_order_id,
-                    active_session_id
-                )
-            else:
-                diagnostic.close()
 
             frame_id = 0
             pending_review = 0
@@ -603,6 +584,5 @@ try:
 
 
 finally:
-    diagnostic.close()
     cap.release()
     cv2.destroyAllWindows()
