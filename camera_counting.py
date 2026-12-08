@@ -4,8 +4,10 @@ import torch
 import requests
 from ultralytics import YOLO
 from counting_validator import CountingValidator
+from diagnostic_logger import DiagnosticLogger
 
 DEBUG = False
+SHOW_PREVIEW = False
 
 http_session = requests.Session()
 
@@ -88,7 +90,7 @@ SESSION_CHECK_INTERVAL = 0.2
 
 
 # LIVE CAMERA CONFIGURATION
-LIVE_FRAME_INTERVAL = 0.1
+LIVE_FRAME_INTERVAL = 0.04
 LIVE_FRAME_TIMEOUT = 0.5
 JPEG_QUALITY = 70
 
@@ -103,7 +105,7 @@ print("YOLO Device:", DEVICE)
 validator = CountingValidator()
 
 # CAMERA
-CAMERA_INDEX = 2
+CAMERA_INDEX = 0
 cap = cv2.VideoCapture(CAMERA_INDEX, cv2.CAP_DSHOW)
 
 cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
@@ -141,6 +143,14 @@ session_data = {
 }
 
 try:
+    DEBUG_LOGGING = True
+
+    diagnostic = DiagnosticLogger(
+        enabled=DEBUG_LOGGING
+    )
+
+    frame_number = 0
+
     while True:
         t_start = time.perf_counter()
 
@@ -150,6 +160,8 @@ try:
 
         if not ret:
             break
+
+        frame_number += 1
 
         # Samakan resolusi dengan koordinat validator
         frame = cv2.resize(frame, (640, 480))
@@ -182,10 +194,11 @@ try:
                     print("Do not continue packing.")
                     break
 
-                cv2.imshow("PackRight AI", frame)
+                if SHOW_PREVIEW:
+                    cv2.imshow("PackRight AI", frame)
 
-                if cv2.waitKey(1) & 0xFF == ord("q"):
-                    break
+                    if cv2.waitKey(1) & 0xFF == ord("q"):
+                        break
 
                 continue
 
@@ -223,6 +236,15 @@ try:
 
             active_session_id = new_session_id
             active_order_id = new_order_id
+
+            # DIAGNOSTIC LOGGING
+            if active_session_id is not None:
+                diagnostic.start_session(
+                    active_order_id,
+                    active_session_id
+                )
+            else:
+                diagnostic.close()
 
             frame_id = 0
             pending_review = 0
@@ -532,9 +554,11 @@ try:
                 tampilan
             )
 
-        cv2.imshow("PackRight AI", tampilan)
+        key = -1
 
-        key = cv2.waitKey(1) & 0xFF
+        if SHOW_PREVIEW:
+            cv2.imshow("PackRight AI", tampilan)
+            key = cv2.waitKey(1) & 0xFF
 
         t_end = time.perf_counter()
 
@@ -558,15 +582,15 @@ try:
                 for name in perf_samples[0]
             }
 
-            print("\n=== PERFORMANCE REPORT ===")
-            print(f"Camera Capture : {avg['capture']:.2f} ms")
-            print(f"GET Session    : {avg['get']:.2f} ms")
-            print(f"YOLO Tracking  : {avg['yolo']:.2f} ms")
-            print(f"Plot Rendering  : {avg['plot']:.2f} ms")
-            print(f"POST Detection : {avg['post']:.2f} ms")
-            print(f"Total Frame    : {avg['total']:.2f} ms")
-            print(f"Average FPS    : {1000 / avg['total']:.2f}")
-            print("==========================\n")
+            # print("\n=== PERFORMANCE REPORT ===")
+            # print(f"Camera Capture : {avg['capture']:.2f} ms")
+            # print(f"GET Session    : {avg['get']:.2f} ms")
+            # print(f"YOLO Tracking  : {avg['yolo']:.2f} ms")
+            # print(f"Plot Rendering  : {avg['plot']:.2f} ms")
+            # print(f"POST Detection : {avg['post']:.2f} ms")
+            # print(f"Total Frame    : {avg['total']:.2f} ms")
+            # print(f"Average FPS    : {1000 / avg['total']:.2f}")
+            # print("==========================\n")
 
             perf_samples.clear()
 
@@ -579,5 +603,6 @@ try:
 
 
 finally:
+    diagnostic.close()
     cap.release()
     cv2.destroyAllWindows()

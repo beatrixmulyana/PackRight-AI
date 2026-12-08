@@ -1,6 +1,6 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PackRight AI | Packing Dashboard</title><style>*{box-sizing:border-box}body{margin:0;font:15px/1.5 Arial,sans-serif;background:#f1f5f9;color:#172b4d}header{background:#142c50;color:white;padding:18px 32px}header h2,header p{margin:0}header p{color:#bdcbe0;font-size:13px}main{max-width:1500px;margin:20px auto;padding:0 24px;display:grid;gap:16px}.card{background:white;border:1px solid #e2e8f0;border-radius:14px;padding:20px;min-width:0}.card h2{font-size:17px;margin:0 0 12px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.badge{padding:8px 12px;border-radius:8px;font-weight:bold;font-size:12px}.muted,#session-info{color:#64748b;font-size:13px}#order-id{font-size:26px;font-weight:bold;margin:0}#session-info,#message{margin:6px 0}.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.metric{background:#f5f8fc;border-radius:10px;padding:12px 16px}.metric p{margin:0;color:#64748b;font-size:13px}.metric h2{font-size:30px;margin:3px 0 0}.workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}.stack{display:grid;gap:16px;min-width:0}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:12px 9px;border-bottom:1px solid #e5eaf0}th{background:#f5f8fc}td:nth-child(2),td:nth-child(3){text-align:center}th:nth-child(2),th:nth-child(3){text-align:center}.live-camera-container{width:100%;aspect-ratio:4/3;background:#111827;border-radius:10px;overflow:hidden;position:relative}#live-camera-feed{width:100%;height:100%;object-fit:contain}#live-camera-feed[hidden]{display:none}#camera-placeholder{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9ca3af;text-align:center;padding:12px}#camera-feed-status{font-size:12px;font-weight:bold;margin:10px 0 0;color:#9ca3af}.status{padding:16px;background:#eef2f7;border-radius:8px;font-weight:bold;text-align:center}.details{display:flex;flex-wrap:wrap;gap:8px 20px;color:#64748b;font-size:13px}.details strong{color:#172b4d}.progress-track{height:10px;background:#e2e8f0;border-radius:8px;overflow:hidden;margin:8px 0 14px}#progress-fill{height:100%;width:0;background:#2563eb}.issues{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.issues div{padding:10px;background:#f8fafc;border-radius:8px;font-size:13px}.issues strong{display:block;font-size:22px}.issues div:first-child{color:#92400e}.issues div:nth-child(2),.issues div:nth-child(3){color:#b91c1c}@media(max-width:900px){.workspace{grid-template-columns:1fr}}@media(max-width:520px){main{padding:0 12px}header{padding:16px}.card{padding:14px}.metrics{gap:6px}.metric{padding:8px}.metric p{font-size:11px}.metric h2{font-size:24px}th,td{padding:8px 5px}}</style></head><body><header><h2>PackRight AI</h2><p>Intelligent Packing Verification System</p></header><main>
 <section class="card"><div class="top"><div><span class="muted">Active order</span><p id="order-id">No order selected</p></div><span class="badge" id="order-status">WAITING</span></div><p id="session-info">No active session</p><p class="muted">Scan an order barcode using the mobile scanner.</p><p id="message" role="status"></p></section>
-<section class="metrics" aria-label="Counting validation"><div class="metric"><p>Expected Quantity</p><h2 id="total-expected">0</h2></div><div class="metric"><p>Detected Quantity</p><h2 id="total-detected">0</h2></div><div class="metric"><p>Pending Review</p><h2 id="pending-review">0</h2></div></section>
+<section class="metrics" aria-label="Counting validation"><div class="metric"><p>Expected Quantity</p><h2 id="total-expected">0</h2></div><div class="metric"><p>Detected Quantity</p><h2 id="total-detected">0</h2></div><div class="metric"><p>Counting Warning</p><h2 id="pending-review">0</h2></div></section>
 <div class="workspace"><section class="card"><h2>Live AI Detection</h2><div class="live-camera-container"><img id="live-camera-feed" alt="Live YOLO Camera" hidden><div id="camera-placeholder">Waiting for camera feed...</div></div><p id="camera-feed-status">CAMERA STANDBY</p></section><div class="stack"><section class="card"><h2>Order Details</h2><div class="table-wrap"><table><thead><tr><th>Product</th><th>Expected</th><th>Detected</th><th>Status</th></tr></thead><tbody id="order-table"><tr><td colspan="4">No order loaded.</td></tr></tbody></table></div></section><section class="card"><div class="top"><h2>Packing Progress</h2><strong id="progress-value">0%</strong></div><div class="progress-track"><div id="progress-fill"></div></div><p class="muted" id="progress-caption">0 / 0 required items detected</p><div class="issues"><div>Missing<strong id="missing-count">0</strong></div><div>Excess<strong id="excess-count">0</strong></div><div>Wrong items<strong id="wrong-count">0</strong></div></div></section><section class="card"><h2>Verification Result</h2><div class="status" id="verification">WAITING FOR ORDER</div><p class="muted">100% progress does not guarantee PASS. Check discrepancies and pending review.</p><div class="details"><span>Active Movement: <strong id="active-movement">NO</strong></span><span>Can Finish: <strong id="can-finish">NO</strong></span><span>Processed Frames: <strong id="current-frame">0</strong></span></div></section></div></div></main><script>
 function updateProgress(products, wrongItems) {
     const expected = products.reduce((sum,p)=>sum+p.expected,0);
@@ -230,7 +230,7 @@ function renderDashboard(data) {
         document.getElementById("pending-review");
 
     pendingReview.textContent =
-        data.uncertain_count;
+        data.uncertain_count ?? "N/A";
 
     pendingReview.style.color =
         data.uncertain_count > 0
@@ -258,13 +258,7 @@ function renderDashboard(data) {
     const message =
         document.getElementById("message");
 
-    if (data.dashboard_status === "REVIEW REQUIRED") {
-
-        message.textContent =
-            data.uncertain_count +
-            " uncertain counting event(s) detected. Packing verification cannot be finalized yet.";
-
-    } else if (data.dashboard_status === "READY TO FINISH") {
+    if (data.dashboard_status === "READY TO FINISH") {
 
         message.textContent =
             "All items matched. Press Finish Packing on the mobile scanner.";
@@ -301,6 +295,24 @@ function renderDashboard(data) {
     } else {
 
         message.textContent = "";
+    }
+
+    // Counting warning hanya sebagai reminder
+    message.style.color = "";
+
+    if (data.has_counting_warning === true) {
+
+        const warningText =
+            "Counting Warning: " +
+            data.uncertain_count +
+            " uncertain counting event(s) detected. " +
+            "Detected quantities may be inaccurate.";
+
+        message.textContent = message.textContent
+            ? message.textContent + " | " + warningText
+            : warningText;
+
+        message.style.color = "#c2410c";
     }
 }
 
@@ -426,7 +438,7 @@ async function updateLiveCamera() {
 
     } finally {
 
-        setTimeout(updateLiveCamera, 100);
+        setTimeout(updateLiveCamera, 20);
 
     }
 }

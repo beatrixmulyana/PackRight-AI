@@ -220,7 +220,12 @@
     const finishButton = document.getElementById("finish-btn");
     const cancelButton = document.getElementById("cancel-btn");
 
-    function showVerificationResult(status, orderId) {
+    function showVerificationResult(
+        status,
+        orderId,
+        hasCountingWarning = false,
+        uncertainCount = 0
+    ) {
 
         const panel = document.getElementById(
             "verification-result"
@@ -248,7 +253,7 @@
             panel.classList.add("pass");
 
             messageText.textContent =
-                "Verification successful. All required products matched.";
+                "Verification successful. All detected products matched the order.";
 
         } else if (status === "FAIL") {
 
@@ -261,6 +266,40 @@
 
             messageText.textContent =
                 "Verification result unavailable. Check the dashboard.";
+        }
+
+        // Hapus warning dari sesi sebelumnya
+        const oldWarning = document.getElementById(
+            "verification-warning"
+        );
+
+        if (oldWarning) {
+            oldWarning.remove();
+        }
+
+        // Counting warning hanya sebagai reminder
+        if (hasCountingWarning === true) {
+
+            const warning = document.createElement("div");
+
+            warning.id = "verification-warning";
+
+            warning.textContent =
+                "Counting Warning: " +
+                uncertainCount +
+                " uncertain counting event(s) detected. " +
+                "Detected quantities may be inaccurate. " +
+                "Manual review is optional.";
+
+            warning.style.color = "#c2410c";
+            warning.style.backgroundColor = "#fff7ed";
+            warning.style.border = "1px solid #fdba74";
+            warning.style.borderRadius = "8px";
+            warning.style.padding = "12px";
+            warning.style.marginTop = "12px";
+            warning.style.fontSize = "14px";
+
+            panel.appendChild(warning);
         }
 
         panel.hidden = false;
@@ -493,7 +532,9 @@
 
         showVerificationResult(
             data.verification_result,
-            finishedOrderId
+            finishedOrderId,
+            data.has_counting_warning,
+            data.uncertain_count
         );
 
         await startScanner();

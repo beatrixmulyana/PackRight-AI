@@ -430,13 +430,14 @@ def finish_packing():
                 "error": "Packing session mismatch"
             }), 409
 
-        # Cegah finish jika masih ada uncertain event
-        if validator.has_unresolved_events():
-            conn.rollback()
+        # Uncertain event hanya menjadi warning
+        uncertain_count = len([
+            event
+            for event in validator.uncertain_events
+            if not event.get("resolved", False)
+        ])
 
-            return jsonify({
-                "error": "Unresolved counting events. Manual review required."
-            }), 409
+        has_counting_warning = uncertain_count > 0
 
         # Cegah finish jika barang masih dalam proses IN atau OUT
         if validator.has_active_movements():
@@ -526,9 +527,16 @@ def finish_packing():
             UPDATE packing_sessions
             SET status = 'FINISHED',
                 finished_at = CURRENT_TIMESTAMP,
-                verification_result = ?
+                verification_result = ?,
+                has_counting_warning = ?,
+                uncertain_count = ?
             WHERE session_id = ?
-        """, (result, session_id))
+        """, (
+            result,
+            int(has_counting_warning),
+            uncertain_count,
+            session_id
+        ))
 
         conn.commit()
 
@@ -541,7 +549,9 @@ def finish_packing():
             "message": "Packing session finished",
             "order_id": order_id,
             "session_id": session_id,
-            "verification_result": result
+            "verification_result": result,
+            "has_counting_warning": has_counting_warning,
+            "uncertain_count": uncertain_count
         })
 
     except sqlite3.Error as error:
@@ -881,7 +891,9 @@ def get_dashboard_state():
                 session_id,
                 order_id,
                 status,
-                verification_result
+                verification_result,
+                has_counting_warning,
+                uncertain_count
             FROM packing_sessions
             ORDER BY session_id DESC
             LIMIT 1
@@ -898,6 +910,7 @@ def get_dashboard_state():
                 "products": [],
                 "wrong_items": [],
                 "uncertain_count": 0,
+                "has_counting_warning": False,
                 "has_active_movements": False,
                 "can_finish": False,
                 "current_frame": 0,
@@ -946,7 +959,12 @@ def get_dashboard_state():
                 "dashboard_status": session["verification_result"],
                 "products": products,
                 "wrong_items": wrong_items,
-                "uncertain_count": 0,
+                "uncertain_count": session["uncertain_count"],
+                "has_counting_warning": (
+                    bool(session["has_counting_warning"])
+                    if session["has_counting_warning"] is not None
+                    else None
+                ),
                 "has_active_movements": False,
                 "can_finish": False,
                 "current_frame": 0,
@@ -987,12 +1005,11 @@ def get_dashboard_state():
                 validator.can_finish_packing()
             )
 
+            # Counting warning tidak memblokir Finish
+            has_counting_warning = uncertain_count > 0
+
             # Tentukan status dashboard
-            if uncertain_count > 0:
-
-                dashboard_status = "REVIEW REQUIRED"
-
-            elif validator.current_frame == 0:
+            if validator.current_frame == 0:
 
                 dashboard_status = "WAITING FOR CAMERA"
 
@@ -1020,6 +1037,7 @@ def get_dashboard_state():
                 "products": packing_data["products"],
                 "wrong_items": packing_data["wrong_items"],
                 "uncertain_count": uncertain_count,
+                "has_counting_warning": has_counting_warning,
                 "has_active_movements": has_active_movements,
                 "can_finish": can_finish,
                 "current_frame": validator.current_frame,

@@ -339,9 +339,6 @@ class CountingValidator:
 
     def can_finish_packing(self):
 
-        if self.has_unresolved_events():
-            return False
-
         if self.has_active_movements():
             return False
 
@@ -449,6 +446,7 @@ class CountingValidator:
                     continue
 
                 if self.has_pending_in(old):
+                    print(f"RECOVERY_SKIP | {old} -> {tid} | Pending IN")
                     continue
 
                 if self.has_pending_out(old):
@@ -457,6 +455,7 @@ class CountingValidator:
                 gap = self.get_missing_frames(old)
 
                 if not 1 <= gap <= 10:
+                    print(f"RECOVERY_SKIP | {old} -> {tid} | Gap: {gap}")
                     continue
 
                 if not (
@@ -842,6 +841,17 @@ class CountingValidator:
                         history["inside_reviewed"] = True
                         history["last_position"] = position
 
+                        print(
+                            f"DEBUG_UNCERTAIN_IN | ID: {track_id}"
+                            f" | Product: {history['class_name']}"
+                            f" | Previous: {previous}"
+                            f" | Direction: {history['direction']}"
+                            f" | Outside confirmed: {history['outside_confirmed']}"
+                            f" | Inside frames: {history['inside_frames']}"
+                            f" | Class stable: {history['class_stable']}"
+                            f" | Identity uncertain: {history['identity_uncertain']}"
+                            f" | Frame gap: {frame_gap}"
+                        )
                         return "UNCERTAIN_IN"
 
                     
