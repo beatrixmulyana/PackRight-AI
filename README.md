@@ -2,7 +2,7 @@
 
 **Verifikasi pengemasan pesanan secara langsung dengan YOLOv8 dan BoT-SORT**
 
-PackRight AI membantu petugas memastikan isi kardus sesuai dengan pesanan. Setelah petugas memindai kode batang pesanan, sistem melacak produk yang melewati bibir kardus, memperbarui jumlah setiap jenis produk, dan menandai pergerakan yang perlu diperiksa kembali.
+PackRight AI membantu petugas memastikan isi kardus sesuai dengan pesanan. Setelah pengguna memindai kode batang pesanan, sistem melacak produk yang melewati bibir kardus, memperbarui jumlah setiap jenis produk, dan menandai pergerakan yang perlu diperiksa kembali.
 
 Dalam pengujian prototipe lokal, **15 dari 20 pesanan lolos verifikasi (75%)**. Pengujian mencakup tiga produk, yaitu AQUA 600 ml, Chitato, dan Cimory Chocolate Almond.
 
@@ -10,11 +10,11 @@ Dalam pengujian prototipe lokal, **15 dari 20 pesanan lolos verifikasi (75%)**. 
 
 ## Cara kerja
 
-Pengguna memindai kode batang pesanan lalu membuka dasbor. Untuk setiap jenis produk, dasbor menampilkan jumlah yang dipesan dan jumlah yang sudah masuk ke kardus. Saat petugas mengakhiri sesi, sistem memeriksa kesesuaian setiap jenis produk. Misalnya, jika ada satu botol AQUA berlebih dan satu bungkus Chitato kurang, pesanan tetap gagal verifikasi meskipun jumlah total barang sesuai.
+Pengguna memindai barcode pesanan lalu membuka dasbor. Untuk setiap jenis produk, dasbor menampilkan jumlah yang dipesan dan jumlah yang sudah masuk ke kardus. Saat pengguna mengakhiri sesi, sistem memeriksa kesesuaian setiap jenis produk. Misalnya, jika ada satu botol AQUA berlebih dan satu bungkus Chitato kurang, pesanan tetap gagal verifikasi meskipun jumlah total barang sesuai.
 
 ### Bagaimana sistem menghitung produk?
 
-Saat petugas memasukkan satu botol ke dalam kardus, kamera bisa menangkap botol yang sama dalam puluhan gambar berurutan (*frame*). Agar botol itu hanya terhitung sekali, sistem melacak titik tengah kotak deteksi (*bounding box*) di tiga area, yaitu bagian luar kardus, zona transisi di sekitar bibir kardus, dan bagian dalam kardus.
+Saat pengguna memasukkan satu botol ke dalam kardus, kamera bisa menangkap botol yang sama dalam puluhan gambar berurutan (*frame*). Agar botol itu hanya terhitung sekali, sistem melacak titik tengah kotak deteksi (*bounding box*) di tiga area, yaitu bagian luar kardus, zona transisi di sekitar bibir kardus, dan bagian dalam kardus.
 
 | Pergerakan yang teramati | Keputusan sistem | Perubahan jumlah |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ Saat petugas memasukkan satu botol ke dalam kardus, kamera bisa menangkap botol 
 | Produk tetap di dalam selama beberapa *frame* | Tidak ada perpindahan baru | Tetap |
 | Riwayat pergerakan belum cukup untuk menentukan arah | Perlu pemeriksaan (`Pending Review`) | Menunggu konfirmasi |
 
-Jika tangan petugas menutupi produk sesaat, sistem pelacakan bisa memberikan ID baru saat produk terlihat kembali. Modul validasi membandingkan riwayat pergerakan terbaru untuk menentukan apakah kedua ID merujuk pada produk yang sama. Jika bukti belum cukup, petugas perlu memeriksa kejadian tersebut.
+Jika tangan pengguna menutupi produk sesaat, sistem pelacakan bisa memberikan ID baru saat produk terlihat kembali. Modul validasi membandingkan riwayat pergerakan terbaru untuk menentukan apakah kedua ID merujuk pada produk yang sama. Jika bukti belum cukup, petugas perlu memeriksa kejadian tersebut.
 
 ### Arsitektur sistem
 
@@ -38,7 +38,7 @@ flowchart TD
     F -->|Jumlah terkini dan hasil verifikasi| D[Dasbor web]
 ```
 
-Skrip kamera menjalankan model di komputer lokal. Flask mengelola sesi pengemasan yang aktif dan meneruskan hasil deteksi ke modul validasi. Petugas dapat melihat tampilan kamera dan status pesanan melalui peramban. Prototipe ini mendukung satu sesi pengemasan aktif dalam satu waktu.
+Skrip kamera menjalankan model di komputer lokal. Flask mengelola sesi pengemasan yang aktif dan meneruskan hasil deteksi ke modul validasi. Pengguna dapat melihat tampilan kamera dan status pesanan melalui peramban. Prototipe ini mendukung satu sesi pengemasan aktif dalam satu waktu.
 
 ## Hasil pengujian
 
@@ -133,16 +133,6 @@ Biarkan terminal pertama tetap terbuka. Buka terminal kedua di folder proyek yan
 3. Masukkan satu produk yang sesuai dengan pesanan melalui zona transisi. Tahan sebentar di dalam kardus dan pastikan jumlahnya bertambah satu.
 4. Keluarkan produk melalui zona transisi. Pastikan jumlahnya kembali ke nilai semula.
 5. Masukkan semua produk sesuai pesanan, tinjau pergerakan yang belum terkonfirmasi, lalu akhiri sesi. Pesanan lolos verifikasi jika jumlah setiap jenis produk sesuai dan tidak ada produk di luar pesanan.
-
-## Pemecahan masalah
-
-| Kendala | Langkah pemeriksaan |
-| --- | --- |
-| Halaman utama hanya menampilkan pesan dari server | Buka `/dashboard` atau `/scanner` secara langsung. |
-| Pratinjau kamera tidak muncul | Aktifkan pesanan terlebih dahulu. Pastikan skrip kamera berjalan, indeks kamera sesuai, dan aplikasi lain tidak sedang menggunakan kamera. |
-| Model gagal dimuat | Periksa nama berkas bobot dan lokasi folder tempat skrip dijalankan. |
-| Pesanan tidak ditemukan | Pastikan Flask membuka `database.db` yang sudah berisi data pesanan. Cocokkan ID pesanan dengan kode batang. |
-| Produk terlihat tetapi tidak terhitung | Periksa posisi zona transisi terhadap bibir kardus. Tinjau riwayat pelacakan untuk mengetahui apakah produk sempat tertutup, ada *frame* yang terlewat, atau ID berubah. |
 
 ## Keterbatasan dan rencana pengembangan
 
